@@ -1,0 +1,35 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+jobs:
+  deploy:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update image tags in k8s manifests
+        run: |
+          cd k8s/base
+          sed -i "s|ghcr.io/reuseit/frontend:.*|ghcr.io/${{ github.repository }}/frontend:${{ github.sha }}|" deployment.yaml
+          sed -i "s|ghcr.io/reuseit/backend:.*|ghcr.io/${{ github.repository }}/backend:${{ github.sha }}|" deployment.yaml
+
+      - name: Commit and push updated manifests
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add k8s/
+          git diff --staged --quiet || git commit -m "chore: update image tags to ${{ github.sha }}"
+          git push
+
+      - name: Trigger ArgoCD Sync
+        run: |
+          echo "ArgoCD will auto-sync from the updated manifests."
+          echo "If manual sync is needed:"
+          echo "  argocd app sync reuseit --server argocd.reuseit.kr"
