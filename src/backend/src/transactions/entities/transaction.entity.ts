@@ -4,75 +4,46 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-  ManyToOne,
-  JoinColumn,
 } from 'typeorm';
-import { User } from '../../users/entities/user.entity';
-import { Product } from '../../products/entities/product.entity';
 
 export enum TransactionStatus {
-  PENDING = 'pending',
-  ESCROW_HELD = 'escrow_held',
-  MEETING_SCHEDULED = 'meeting_scheduled',
-  COMPLETED = 'completed',
-  CANCELLED = 'cancelled',
-  DISPUTED = 'disputed',
+  PENDING = 'PENDING',
+  PAID = 'PAID',
+  CONFIRMED = 'CONFIRMED',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+  REFUNDED = 'REFUNDED',
 }
 
 @Entity('transactions')
 export class Transaction {
   @PrimaryGeneratedColumn('uuid')
-  id: string;
+  id!: string;
 
-  @Column('uuid')
-  productId: string;
+  @Column({ type: 'uuid' })
+  productId!: string;
 
-  @ManyToOne(() => Product)
-  @JoinColumn({ name: 'productId' })
-  product: Product;
+  @Column({ type: 'uuid' })
+  buyerId!: string;
 
-  @Column('uuid')
-  buyerId: string;
-
-  @ManyToOne(() => User)
-  @JoinColumn({ name: 'buyerId' })
-  buyer: User;
-
-  @Column('uuid')
-  sellerId: string;
-
-  @ManyToOne(() => User)
-  @JoinColumn({ name: 'sellerId' })
-  seller: User;
+  @Column({ type: 'uuid' })
+  sellerId!: string;
 
   @Column({ type: 'int' })
-  amount: number;
+  amount!: number;
 
-  @Column({
-    type: 'enum',
-    enum: TransactionStatus,
-    default: TransactionStatus.PENDING,
-  })
-  status: TransactionStatus;
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
+  fee!: number;
 
-  @Column({ nullable: true })
-  meetingLocation: string;
+  @Column({ type: 'enum', enum: TransactionStatus, default: TransactionStatus.PENDING })
+  status!: TransactionStatus;
 
-  @Column({ type: 'timestamp', nullable: true })
-  meetingTime: Date;
-
-  @Column({ nullable: true })
-  escrowId: string;
-
-  @Column({ type: 'text', nullable: true })
-  buyerNote: string;
-
-  @Column({ type: 'text', nullable: true })
-  sellerNote: string;
+  @Column({ length: 50, nullable: true })
+  paymentMethod!: string;
 
   @CreateDateColumn()
-  createdAt: Date;
+  createdAt!: Date;
 
   @UpdateDateColumn()
-  updatedAt: Date;
+  updatedAt!: Date;
 }

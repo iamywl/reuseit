@@ -1,69 +1,84 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
+import { Heart, Clock } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ko } from "date-fns/locale";
-import { MapPin, Package } from "lucide-react";
+import type { Product } from "@/types";
+import MannerTemp from "./MannerTemp";
 
 interface ProductCardProps {
-  id: string;
-  title: string;
-  price: number;
-  condition: "새상품" | "거의새것" | "사용감있음";
-  university: string;
-  imageUrl: string;
-  createdAt: Date;
+  product: Product;
 }
 
-const conditionBadgeClass: Record<string, string> = {
-  "새상품": "badge-new",
-  "거의새것": "badge-like-new",
-  "사용감있음": "badge-used",
+const statusColors: Record<string, string> = {
+  판매중: "bg-secondary text-white",
+  예약중: "bg-accent text-white",
+  판매완료: "bg-gray-400 text-white",
 };
 
-export default function ProductCard({
-  id,
-  title,
-  price,
-  condition,
-  university,
-  imageUrl,
-  createdAt,
-}: ProductCardProps) {
-  const timeAgo = formatDistanceToNow(createdAt, { addSuffix: true, locale: ko });
+export default function ProductCard({ product }: ProductCardProps) {
+  const timeAgo = formatDistanceToNow(new Date(product.createdAt), {
+    addSuffix: true,
+    locale: ko,
+  });
+
+  const formattedPrice = product.price.toLocaleString("ko-KR");
 
   return (
-    <Link href={`/products/${id}`} className="card block">
-      {/* Image */}
-      <div className="aspect-square bg-gray-100 relative overflow-hidden">
-        {imageUrl ? (
-          <img
-            src={imageUrl}
-            alt={title}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <Package className="w-12 h-12 text-gray-300" />
-          </div>
-        )}
-        <span className={`badge ${conditionBadgeClass[condition]} absolute top-3 left-3`}>
-          {condition}
-        </span>
-      </div>
+    <Link href={`/products/${product.id}`} className="group block">
+      <div className="bg-white rounded-xl overflow-hidden border border-gray-100 hover:shadow-lg hover:border-gray-200 transition-all duration-200">
+        <div className="relative aspect-square overflow-hidden bg-gray-100">
+          {product.images[0] ? (
+            <Image
+              src={product.images[0]}
+              alt={product.title}
+              fill
+              className="object-cover group-hover:scale-105 transition-transform duration-300"
+              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+            />
+          ) : (
+            <div className="flex items-center justify-center h-full text-gray-300">
+              <span className="text-4xl">📦</span>
+            </div>
+          )}
+          {product.status !== "판매중" && (
+            <div
+              className={`absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-semibold ${statusColors[product.status]}`}
+            >
+              {product.status}
+            </div>
+          )}
+        </div>
 
-      {/* Info */}
-      <div className="p-4">
-        <h3 className="font-semibold text-gray-900 mb-1 truncate">{title}</h3>
-        <p className="text-lg font-bold text-primary-600 mb-2">
-          {price.toLocaleString()}원
-        </p>
-        <div className="flex items-center justify-between text-xs text-gray-400">
-          <span className="flex items-center gap-1">
-            <MapPin className="w-3 h-3" />
-            {university}
-          </span>
-          <span>{timeAgo}</span>
+        <div className="p-3.5">
+          <h3 className="text-sm font-medium text-gray-900 line-clamp-2 mb-1.5 leading-snug">
+            {product.title}
+          </h3>
+          <p className="text-lg font-bold text-gray-900 mb-2">
+            {formattedPrice}원
+          </p>
+
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-primary">
+              🎓 {product.university}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between text-xs text-gray-400">
+            <div className="flex items-center gap-2">
+              <MannerTemp temperature={product.seller.mannerTemp} size="sm" />
+              <span className="flex items-center gap-0.5">
+                <Clock size={12} />
+                {timeAgo}
+              </span>
+            </div>
+            <span className="flex items-center gap-0.5 text-gray-400">
+              <Heart size={12} />
+              {product.wishCount}
+            </span>
+          </div>
         </div>
       </div>
     </Link>

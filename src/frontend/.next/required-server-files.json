@@ -62,8 +62,10 @@
       "contentDispositionType": "attachment",
       "remotePatterns": [
         {
-          "protocol": "https",
-          "hostname": "**"
+          "protocol": "http",
+          "hostname": "localhost",
+          "port": "9000",
+          "pathname": "/**"
         }
       ],
       "unoptimized": false
@@ -105,7 +107,7 @@
         "transform": "lodash/{{member}}"
       }
     },
-    "outputFileTracingRoot": "/Users/ywlee/K_startup/reuseit/src/frontend",
+    "outputFileTracingRoot": "/Users/ywlee/reuseit",
     "experimental": {
       "useSkewCookie": false,
       "cacheLife": {
@@ -295,21 +297,11 @@
     "bundlePagesRouterDependencies": false,
     "configFileName": "next.config.ts",
     "turbopack": {
-      "root": "/Users/ywlee/K_startup/reuseit/src/frontend"
-    },
-    "_originalRewrites": {
-      "beforeFiles": [],
-      "afterFiles": [
-        {
-          "source": "/api/v1/:path*",
-          "destination": "http://localhost:4000/api/v1/:path*"
-        }
-      ],
-      "fallback": []
+      "root": "/Users/ywlee/reuseit"
     }
   },
-  "appDir": "/Users/ywlee/K_startup/reuseit/src/frontend",
-  "relativeAppDir": "",
+  "appDir": "/Users/ywlee/reuseit/src/frontend",
+  "relativeAppDir": "src/frontend",
   "files": [
     ".next/routes-manifest.json",
     ".next/server/pages-manifest.json",

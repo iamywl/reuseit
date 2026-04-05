@@ -2,118 +2,98 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Transaction, TransactionStatus } from './entities/transaction.entity';
 
-interface CreateTransactionDto {
-  productId: string;
-  buyerId: string;
-  sellerId: string;
-  amount: number;
-}
-
-interface ScheduleDto {
-  meetingLocation: string;
-  meetingTime: string;
-}
+const FEE_RATE = 0.035;
 
 @Injectable()
 export class TransactionsService {
   constructor(
-    @InjectRepository(Transaction)
+    @InjectRepository(Transaction, 'postgresConnection')
     private readonly transactionRepository: Repository<Transaction>,
   ) {}
 
-  async create(dto: CreateTransactionDto): Promise<Transaction> {
+  async create(buyerId: string, data: { productId: string; sellerId: string; amount: number; paymentMethod?: string }) {
+    if (buyerId === data.sellerId) {
+      throw new BadRequestException('Cannot buy your own product');
+    }
+
+    const fee = Math.round(data.amount * FEE_RATE * 100) / 100;
+
     const transaction = this.transactionRepository.create({
-      ...dto,
+      productId: data.productId,
+      buyerId,
+      sellerId: data.sellerId,
+      amount: data.amount,
+      fee,
+      paymentMethod: data.paymentMethod || 'ESCROW',
       status: TransactionStatus.PENDING,
     });
+
     return this.transactionRepository.save(transaction);
   }
 
-  async findOne(id: string): Promise<Transaction> {
-    const transaction = await this.transactionRepository.findOne({
-      where: { id },
-      relations: ['product', 'buyer', 'seller'],
-    });
-
-    if (!transaction) {
-      throw new NotFoundException('거래를 찾을 수 없습니다.');
+  async confirm(id: string, userId: string): Promise<Transaction> {
+    const transaction = await this.findById(id);
+    if (transaction.buyerId !== userId) {
+      throw new ForbiddenException('Only buyer can confirm receipt');
     }
-
-    return transaction;
-  }
-
-  async findByUser(
-    userId: string,
-    role: 'buyer' | 'seller',
-  ): Promise<Transaction[]> {
-    const where = role === 'buyer' ? { buyerId: userId } : { sellerId: userId };
-    return this.transactionRepository.find({
-      where,
-      relations: ['product', 'buyer', 'seller'],
-      order: { createdAt: 'DESC' },
-    });
-  }
-
-  async escrowPayment(id: string): Promise<Transaction> {
-    const transaction = await this.findOne(id);
-
-    if (transaction.status !== TransactionStatus.PENDING) {
-      throw new BadRequestException(
-        '에스크로 결제는 대기중 상태에서만 가능합니다.',
-      );
+    if (transaction.status !== TransactionStatus.PAID && transaction.status !== TransactionStatus.PENDING) {
+      throw new BadRequestException('Transaction cannot be confirmed in current state');
     }
-
-    transaction.status = TransactionStatus.ESCROW_HELD;
-    transaction.escrowId = `ESC-${Date.now()}`;
+    transaction.status = TransactionStatus.CONFIRMED;
     return this.transactionRepository.save(transaction);
   }
 
-  async scheduleMeeting(id: string, dto: ScheduleDto): Promise<Transaction> {
-    const transaction = await this.findOne(id);
-
-    if (transaction.status !== TransactionStatus.ESCROW_HELD) {
-      throw new BadRequestException(
-        '거래 약속은 에스크로 결제 후에만 가능합니다.',
-      );
+  async cancel(id: string, userId: string): Promise<Transaction> {
+    const transaction = await this.findById(id);
+    if (transaction.buyerId !== userId && transaction.sellerId !== userId) {
+      throw new ForbiddenException('Only buyer or seller can cancel');
     }
-
-    transaction.status = TransactionStatus.MEETING_SCHEDULED;
-    transaction.meetingLocation = dto.meetingLocation;
-    transaction.meetingTime = new Date(dto.meetingTime);
-    return this.transactionRepository.save(transaction);
-  }
-
-  async complete(id: string): Promise<Transaction> {
-    const transaction = await this.findOne(id);
-
-    if (transaction.status !== TransactionStatus.MEETING_SCHEDULED) {
-      throw new BadRequestException(
-        '거래 완료는 거래 약속 후에만 가능합니다.',
-      );
-    }
-
-    transaction.status = TransactionStatus.COMPLETED;
-    return this.transactionRepository.save(transaction);
-  }
-
-  async cancel(id: string): Promise<Transaction> {
-    const transaction = await this.findOne(id);
-
     if (
       transaction.status === TransactionStatus.COMPLETED ||
       transaction.status === TransactionStatus.CANCELLED
     ) {
-      throw new BadRequestException(
-        '이미 완료되거나 취소된 거래는 취소할 수 없습니다.',
-      );
+      throw new BadRequestException('Transaction cannot be cancelled in current state');
     }
-
     transaction.status = TransactionStatus.CANCELLED;
     return this.transactionRepository.save(transaction);
+  }
+
+  async findByUser(userId: string, page: number = 1, limit: number = 20) {
+    const [transactions, total] = await this.transactionRepository.findAndCount({
+      where: [{ buyerId: userId }, { sellerId: userId }],
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    return { transactions, total, page, totalPages: Math.ceil(total / limit) };
+  }
+
+  async findById(id: string): Promise<Transaction> {
+    const transaction = await this.transactionRepository.findOne({ where: { id } });
+    if (!transaction) {
+      throw new NotFoundException('Transaction not found');
+    }
+    return transaction;
+  }
+
+  async getTotalRevenue(): Promise<number> {
+    const result = await this.transactionRepository
+      .createQueryBuilder('t')
+      .select('SUM(t.fee)', 'totalRevenue')
+      .where('t.status IN (:...statuses)', {
+        statuses: [TransactionStatus.CONFIRMED, TransactionStatus.COMPLETED],
+      })
+      .getRawOne();
+    return result?.totalRevenue || 0;
+  }
+
+  async countAll(): Promise<number> {
+    return this.transactionRepository.count();
   }
 }

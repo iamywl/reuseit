@@ -1,11 +1,20 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { MongooseModule } from '@nestjs/mongoose';
+import { ChatService } from './chat.service';
+import { ChatController } from './chat.controller';
 import { ChatGateway } from './chat.gateway';
-import { ChatRoom } from './entities/chat-room.entity';
-import { Message } from './entities/message.entity';
+import { ChatRoom, ChatRoomSchema } from './schemas/chat-room.schema';
+import { Message, MessageSchema } from './schemas/message.schema';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([ChatRoom, Message])],
-  providers: [ChatGateway],
+  imports: [
+    MongooseModule.forFeature([
+      { name: ChatRoom.name, schema: ChatRoomSchema },
+      { name: Message.name, schema: MessageSchema },
+    ]),
+  ],
+  controllers: [ChatController],
+  providers: [ChatService, ChatGateway],
+  exports: [ChatService],
 })
 export class ChatModule {}

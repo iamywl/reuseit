@@ -1,191 +1,245 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
+import { SlidersHorizontal, ChevronDown, Grid3X3, LayoutList } from "lucide-react";
 import ProductCard from "@/components/ProductCard";
-import { Search, SlidersHorizontal, Loader2 } from "lucide-react";
-import { getProducts, type Product } from "@/lib/api";
+import type { Product, User } from "@/types";
 
-type Category = "all" | "books" | "electronics" | "dorm" | "clothing" | "etc";
-type SortBy = "latest" | "price-asc" | "price-desc";
-
-const categoryLabels: Record<Category, string> = {
-  all: "전체",
-  books: "전공서적",
-  electronics: "전자기기",
-  dorm: "기숙사용품",
-  clothing: "의류",
-  etc: "기타",
+const mockSeller: User = {
+  id: "1", email: "s@k.ac.kr", nickname: "김민수", university: "고려대학교",
+  department: "컴퓨터학과", entranceYear: 2021, mannerTemp: 42.5,
+  createdAt: "2025-01-15T00:00:00Z", updatedAt: "2025-01-15T00:00:00Z",
 };
 
-const conditionMap: Record<string, string> = {
-  new: "새상품",
-  "like-new": "거의새것",
-  used: "사용감있음",
-};
+const sellers: User[] = [
+  mockSeller,
+  { ...mockSeller, id: "2", nickname: "이서연", university: "서울대학교", mannerTemp: 38.2 },
+  { ...mockSeller, id: "3", nickname: "박지훈", university: "연세대학교", mannerTemp: 45.1 },
+  { ...mockSeller, id: "4", nickname: "최유진", university: "성균관대학교", mannerTemp: 36.5 },
+];
+
+const mockProducts: Product[] = Array.from({ length: 12 }, (_, i) => ({
+  id: String(i + 1),
+  title: [
+    "데이터베이스 시스템 개론 7판",
+    "맥북 에어 M2 2022",
+    "이케아 책상 (흰색)",
+    "미니 냉장고 46L",
+    "유기화학 McMurry 9판",
+    "아이패드 프로 12.9",
+    "나이키 에어맥스 270",
+    "야마하 기타 FG800",
+    "운영체제론 교재",
+    "삼성 모니터 27인치",
+    "전자레인지 (기숙사용)",
+    "자전거 (하이브리드)",
+  ][i],
+  description: "",
+  price: [15000, 980000, 35000, 50000, 20000, 850000, 45000, 120000, 12000, 150000, 30000, 80000][i],
+  images: [],
+  category: { id: String((i % 4) + 1), name: ["전공서적", "전자기기", "가구", "기숙사용품"][i % 4] },
+  condition: (["새상품", "거의새것", "사용감적음", "사용감있음", "사용감많음"] as const)[i % 5],
+  tradeType: "직거래",
+  status: (["판매중", "판매중", "예약중", "판매중"] as const)[i % 4],
+  seller: sellers[i % 4],
+  university: sellers[i % 4].university,
+  wishCount: Math.floor(Math.random() * 50),
+  viewCount: Math.floor(Math.random() * 300),
+  createdAt: new Date(Date.now() - 3600000 * (i + 1) * 3).toISOString(),
+  updatedAt: new Date().toISOString(),
+}));
+
+const categories = ["전체", "전공서적", "전자기기", "가구", "기숙사용품", "의류", "운동용품", "악기", "자전거", "기타"];
+const conditions = ["전체", "새상품", "거의새것", "사용감적음", "사용감있음", "사용감많음"];
+const universities = ["전체", "고려대학교", "서울대학교", "연세대학교", "성균관대학교", "한양대학교"];
+const sortOptions = [
+  { label: "최신순", value: "latest" },
+  { label: "가격 낮은순", value: "price_asc" },
+  { label: "가격 높은순", value: "price_desc" },
+  { label: "인기순", value: "popular" },
+];
 
 export default function ProductsPage() {
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState<Category>("all");
-  const [sortBy, setSortBy] = useState<SortBy>("latest");
-  const [showFilters, setShowFilters] = useState(false);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [total, setTotal] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const fetchProducts = useCallback(async () => {
-    setIsLoading(true);
-    setError("");
-    try {
-      const res = await getProducts({
-        category: category !== "all" ? category : undefined,
-        search: search || undefined,
-        sortBy,
-      });
-      setProducts(res.data);
-      setTotal(res.meta.total);
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "상품 목록을 불러오지 못했습니다.";
-      setError(message);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [category, search, sortBy]);
-
-  useEffect(() => {
-    const debounce = setTimeout(fetchProducts, 300);
-    return () => clearTimeout(debounce);
-  }, [fetchProducts]);
+  const [selectedCategory, setSelectedCategory] = useState("전체");
+  const [selectedCondition, setSelectedCondition] = useState("전체");
+  const [selectedUniversity, setSelectedUniversity] = useState("전체");
+  const [sortBy, setSortBy] = useState("latest");
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [showMobileFilter, setShowMobileFilter] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold mb-8">상품 목록</h1>
-
-      {/* Search Bar */}
-      <div className="flex gap-3 mb-6">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-          <input
-            type="text"
-            placeholder="상품명으로 검색..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-          />
-        </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold text-gray-900">상품 목록</h1>
         <button
-          onClick={() => setShowFilters(!showFilters)}
-          className="flex items-center gap-2 px-4 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+          onClick={() => setShowMobileFilter(!showMobileFilter)}
+          className="lg:hidden flex items-center gap-2 px-4 py-2 border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50"
         >
-          <SlidersHorizontal className="w-5 h-5" />
+          <SlidersHorizontal size={16} />
           필터
         </button>
       </div>
 
-      {/* Filters */}
-      {showFilters && (
-        <div className="bg-gray-50 rounded-xl p-6 mb-6 space-y-4">
-          {/* Category Filter */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
-              카테고리
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {(Object.entries(categoryLabels) as [Category, string][]).map(
-                ([key, label]) => (
+      <div className="flex gap-8">
+        {/* Sidebar Filters */}
+        <aside className={`${showMobileFilter ? "fixed inset-0 z-50 bg-white p-6 overflow-y-auto" : "hidden"} lg:block lg:relative lg:w-64 flex-shrink-0`}>
+          {showMobileFilter && (
+            <div className="flex items-center justify-between mb-6 lg:hidden">
+              <h2 className="text-lg font-bold">필터</h2>
+              <button onClick={() => setShowMobileFilter(false)} className="text-gray-500">
+                닫기
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-6">
+            {/* Category Filter */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-900 mb-3">카테고리</h3>
+              <div className="space-y-1">
+                {categories.map((cat) => (
                   <button
-                    key={key}
-                    onClick={() => setCategory(key)}
-                    className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                      category === key
-                        ? "bg-primary-500 text-white"
-                        : "bg-white border border-gray-300 text-gray-700 hover:border-primary-300"
+                    key={cat}
+                    onClick={() => setSelectedCategory(cat)}
+                    className={`block w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
+                      selectedCategory === cat
+                        ? "bg-primary/10 text-primary font-semibold"
+                        : "text-gray-600 hover:bg-gray-50"
                     }`}
                   >
-                    {label}
+                    {cat}
                   </button>
-                ),
-              )}
-            </div>
-          </div>
-
-          {/* Sort */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
-              정렬
-            </label>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortBy)}
-              className="px-4 py-2 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-primary-500"
-            >
-              <option value="latest">최신순</option>
-              <option value="price-asc">가격 낮은순</option>
-              <option value="price-desc">가격 높은순</option>
-            </select>
-          </div>
-        </div>
-      )}
-
-      {/* Results Count */}
-      <p className="text-sm text-gray-500 mb-4">총 {total}개의 상품</p>
-
-      {/* Error */}
-      {error && (
-        <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
-          <p className="text-sm text-red-600">{error}</p>
-          <button
-            onClick={fetchProducts}
-            className="mt-2 text-sm text-primary-600 hover:underline font-medium"
-          >
-            다시 시도
-          </button>
-        </div>
-      )}
-
-      {/* Loading Skeleton */}
-      {isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {Array.from({ length: 8 }).map((_, idx) => (
-            <div key={idx} className="bg-white rounded-xl overflow-hidden border border-gray-200 animate-pulse">
-              <div className="aspect-square bg-gray-200" />
-              <div className="p-4 space-y-3">
-                <div className="h-4 bg-gray-200 rounded w-3/4" />
-                <div className="h-5 bg-gray-200 rounded w-1/2" />
-                <div className="flex justify-between">
-                  <div className="h-3 bg-gray-200 rounded w-1/3" />
-                  <div className="h-3 bg-gray-200 rounded w-1/4" />
-                </div>
+                ))}
               </div>
             </div>
-          ))}
+
+            {/* Price Range */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-900 mb-3">가격 범위</h3>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  placeholder="최소"
+                  value={minPrice}
+                  onChange={(e) => setMinPrice(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:border-primary focus:ring-1 focus:ring-primary/20 outline-none"
+                />
+                <span className="text-gray-400">~</span>
+                <input
+                  type="number"
+                  placeholder="최대"
+                  value={maxPrice}
+                  onChange={(e) => setMaxPrice(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:border-primary focus:ring-1 focus:ring-primary/20 outline-none"
+                />
+              </div>
+              <button className="mt-2 w-full py-2 text-xs font-medium text-primary bg-primary/5 rounded-lg hover:bg-primary/10 transition-colors">
+                적용
+              </button>
+            </div>
+
+            {/* Condition Filter */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-900 mb-3">상품 상태</h3>
+              <div className="space-y-1">
+                {conditions.map((cond) => (
+                  <button
+                    key={cond}
+                    onClick={() => setSelectedCondition(cond)}
+                    className={`block w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
+                      selectedCondition === cond
+                        ? "bg-primary/10 text-primary font-semibold"
+                        : "text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    {cond}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* University Filter */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-900 mb-3">대학교</h3>
+              <div className="space-y-1">
+                {universities.map((uni) => (
+                  <button
+                    key={uni}
+                    onClick={() => setSelectedUniversity(uni)}
+                    className={`block w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
+                      selectedUniversity === uni
+                        ? "bg-primary/10 text-primary font-semibold"
+                        : "text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    {uni}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {showMobileFilter && (
+            <button
+              onClick={() => setShowMobileFilter(false)}
+              className="mt-6 w-full py-3 bg-primary text-white font-bold rounded-xl lg:hidden"
+            >
+              필터 적용
+            </button>
+          )}
+        </aside>
+
+        {/* Main Content */}
+        <div className="flex-1 min-w-0">
+          {/* Sort Bar */}
+          <div className="flex items-center justify-between mb-6 pb-4 border-b border-gray-100">
+            <p className="text-sm text-gray-500">
+              총 <span className="font-semibold text-gray-900">{mockProducts.length}</span>개의 상품
+            </p>
+            <div className="flex items-center gap-2">
+              {sortOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  onClick={() => setSortBy(opt.value)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                    sortBy === opt.value
+                      ? "bg-gray-900 text-white"
+                      : "text-gray-500 hover:bg-gray-100"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Product Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {mockProducts.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+
+          {/* Pagination */}
+          <div className="flex justify-center mt-10 gap-1">
+            {[1, 2, 3, 4, 5].map((page) => (
+              <button
+                key={page}
+                onClick={() => setCurrentPage(page)}
+                className={`w-10 h-10 rounded-lg text-sm font-medium transition-colors ${
+                  currentPage === page
+                    ? "bg-primary text-white"
+                    : "text-gray-600 hover:bg-gray-100"
+                }`}
+              >
+                {page}
+              </button>
+            ))}
+          </div>
         </div>
-      ) : products.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {products.map((product) => (
-            <ProductCard
-              key={product.id}
-              id={product.id}
-              title={product.title}
-              price={product.price}
-              condition={
-                (conditionMap[product.condition] || "사용감있음") as
-                  | "새상품"
-                  | "거의새것"
-                  | "사용감있음"
-              }
-              university={product.seller?.university || ""}
-              imageUrl={product.images?.[0] || ""}
-              createdAt={new Date(product.createdAt)}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="text-center py-20">
-          <p className="text-gray-400 text-lg">검색 결과가 없습니다.</p>
-        </div>
-      )}
+      </div>
     </div>
   );
 }

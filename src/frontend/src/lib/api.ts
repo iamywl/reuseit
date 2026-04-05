@@ -1,216 +1,96 @@
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4001/api/v1';
+const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api";
 
-function getAuthHeaders(): Record<string, string> {
-  if (typeof window === 'undefined') return {};
-  const token = localStorage.getItem('access_token');
-  if (!token) return {};
-  return { Authorization: `Bearer ${token}` };
+interface FetchOptions extends RequestInit {
+  skipAuth?: boolean;
 }
 
-async function request<T>(
-  path: string,
-  options: RequestInit = {},
+async function refreshAccessToken(): Promise<string | null> {
+  try {
+    const refreshToken = localStorage.getItem("refreshToken");
+    if (!refreshToken) return null;
+
+    const res = await fetch(`${BASE_URL}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+    });
+
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    localStorage.setItem("accessToken", data.accessToken);
+    if (data.refreshToken) {
+      localStorage.setItem("refreshToken", data.refreshToken);
+    }
+    return data.accessToken;
+  } catch {
+    return null;
+  }
+}
+
+export async function api<T = unknown>(
+  endpoint: string,
+  options: FetchOptions = {}
 ): Promise<T> {
-  const url = `${BASE_URL}${path}`;
+  const { skipAuth = false, headers: customHeaders, ...rest } = options;
+
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...getAuthHeaders(),
-    ...(options.headers as Record<string, string> || {}),
+    "Content-Type": "application/json",
+    ...(customHeaders as Record<string, string>),
   };
 
-  const res = await fetch(url, {
-    ...options,
+  if (!skipAuth) {
+    const token = localStorage.getItem("accessToken");
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+  }
+
+  let res = await fetch(`${BASE_URL}${endpoint}`, {
+    ...rest,
     headers,
   });
 
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    const message = body.message || `요청 실패 (${res.status})`;
-    throw new Error(Array.isArray(message) ? message.join(', ') : message);
+  if (res.status === 401 && !skipAuth) {
+    const newToken = await refreshAccessToken();
+    if (newToken) {
+      headers["Authorization"] = `Bearer ${newToken}`;
+      res = await fetch(`${BASE_URL}${endpoint}`, {
+        ...rest,
+        headers,
+      });
+    }
   }
 
-  if (res.status === 204) return {} as T;
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ message: "요청에 실패했습니다." }));
+    throw new Error(error.message || "요청에 실패했습니다.");
+  }
+
   return res.json();
 }
 
-// Auth
-export interface AuthUser {
-  id: string;
-  email: string;
-  name: string;
-  university: string;
-  mannerScore: number;
-  department?: string;
-  profileImage?: string;
-  createdAt?: string;
-}
+export async function apiUpload<T = unknown>(
+  endpoint: string,
+  formData: FormData
+): Promise<T> {
+  const token = localStorage.getItem("accessToken");
+  const headers: Record<string, string> = {};
 
-export interface AuthResponse {
-  accessToken: string;
-  user: AuthUser;
-}
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
 
-export function login(email: string, password: string) {
-  return request<AuthResponse>('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password }),
+  const res = await fetch(`${BASE_URL}${endpoint}`, {
+    method: "POST",
+    headers,
+    body: formData,
   });
-}
 
-export function register(email: string, password: string, name: string) {
-  return request<AuthResponse>('/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({ email, password, name }),
-  });
-}
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ message: "업로드에 실패했습니다." }));
+    throw new Error(error.message || "업로드에 실패했습니다.");
+  }
 
-// Products
-export interface Product {
-  id: string;
-  title: string;
-  description: string;
-  price: number;
-  category: string;
-  condition: string;
-  status: string;
-  images: string[];
-  isbn?: string;
-  sellerId: string;
-  seller?: {
-    id: string;
-    name: string;
-    university: string;
-    department?: string;
-    mannerScore: number;
-    profileImage?: string;
-  };
-  viewCount: number;
-  likeCount: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ProductsResponse {
-  data: Product[];
-  meta: {
-    total: number;
-    page: number;
-    limit: number;
-    totalPages: number;
-  };
-}
-
-export interface ProductFilters {
-  category?: string;
-  condition?: string;
-  search?: string;
-  sortBy?: string;
-  page?: number;
-  limit?: number;
-}
-
-export function getProducts(filters: ProductFilters = {}) {
-  const params = new URLSearchParams();
-  Object.entries(filters).forEach(([key, value]) => {
-    if (value !== undefined && value !== '' && value !== 'all') {
-      params.append(key, String(value));
-    }
-  });
-  const qs = params.toString();
-  return request<ProductsResponse>(`/products${qs ? `?${qs}` : ''}`);
-}
-
-export function getProduct(id: string) {
-  return request<Product>(`/products/${id}`);
-}
-
-export function createProduct(data: {
-  title: string;
-  description: string;
-  price: number;
-  category: string;
-  condition: string;
-  images?: string[];
-  isbn?: string;
-}) {
-  return request<Product>('/products', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-}
-
-export function updateProduct(id: string, data: Partial<Product>) {
-  return request<Product>(`/products/${id}`, {
-    method: 'PATCH',
-    body: JSON.stringify(data),
-  });
-}
-
-// Transactions
-export interface Transaction {
-  id: string;
-  productId: string;
-  product?: Product;
-  buyerId: string;
-  buyer?: AuthUser;
-  sellerId: string;
-  seller?: AuthUser;
-  amount: number;
-  status: string;
-  meetingLocation?: string;
-  meetingTime?: string;
-  escrowId?: string;
-  buyerNote?: string;
-  sellerNote?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export function createTransaction(data: {
-  productId: string;
-  buyerId: string;
-  sellerId: string;
-  amount: number;
-}) {
-  return request<Transaction>('/transactions', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-}
-
-export function getTransaction(id: string) {
-  return request<Transaction>(`/transactions/${id}`);
-}
-
-export function escrowPayment(id: string) {
-  return request<Transaction>(`/transactions/${id}/escrow`, {
-    method: 'PATCH',
-  });
-}
-
-export function scheduleMeeting(
-  id: string,
-  data: { meetingLocation: string; meetingTime: string },
-) {
-  return request<Transaction>(`/transactions/${id}/schedule`, {
-    method: 'PATCH',
-    body: JSON.stringify(data),
-  });
-}
-
-export function completeTransaction(id: string) {
-  return request<Transaction>(`/transactions/${id}/complete`, {
-    method: 'PATCH',
-  });
-}
-
-export function cancelTransaction(id: string) {
-  return request<Transaction>(`/transactions/${id}/cancel`, {
-    method: 'PATCH',
-  });
-}
-
-// Chat (REST helpers for room management)
-export function getMyTransactions(type: 'buyer' | 'seller') {
-  return request<Transaction[]>(`/transactions?role=${type}`);
+  return res.json();
 }

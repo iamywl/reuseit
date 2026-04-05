@@ -1,49 +1,61 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
-import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { TransformInterceptor } from './common/interceptors/transform.interceptor';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // Global prefix
-  app.setGlobalPrefix('api/v1');
+  // CORS
+  app.enableCors({
+    origin: '*',
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+    credentials: true,
+  });
 
-  // Validation
+  // Global pipes
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      transformOptions: { enableImplicitConversion: true },
     }),
   );
 
-  // CORS
-  app.enableCors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:3001',
-    credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-  });
+  // Global interceptors
+  app.useGlobalInterceptors(new TransformInterceptor());
+
+  // Global exception filter
+  app.useGlobalFilters(new HttpExceptionFilter());
 
   // Swagger
   const config = new DocumentBuilder()
-    .setTitle('ReuseIt API')
-    .setDescription('캠퍼스 중고거래 플랫폼 API')
+    .setTitle('ReUseIt API')
+    .setDescription('University Campus Secondhand Trading Platform API')
     .setVersion('1.0')
     .addBearerAuth()
-    .addTag('auth', '인증')
-    .addTag('products', '상품')
-    .addTag('chat', '채팅')
-    .addTag('transactions', '거래')
+    .addTag('Auth', 'Authentication endpoints')
+    .addTag('Users', 'User management endpoints')
+    .addTag('Products', 'Product listing endpoints')
+    .addTag('Categories', 'Category endpoints')
+    .addTag('Chat', 'Chat and messaging endpoints')
+    .addTag('Transactions', 'Transaction and payment endpoints')
+    .addTag('Reviews', 'Review and rating endpoints')
+    .addTag('Upload', 'File upload endpoints')
+    .addTag('Notifications', 'Notification endpoints')
+    .addTag('Admin', 'Admin management endpoints')
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api/docs', app, document);
 
-  const port = process.env.PORT || 4001;
+  const port = process.env.PORT || 4000;
   await app.listen(port);
-  console.log(`ReuseIt API running on http://localhost:${port}`);
-  console.log(`Swagger docs: http://localhost:${port}/api/docs`);
+  console.log(`ReUseIt API running on http://localhost:${port}`);
+  console.log(`Swagger docs at http://localhost:${port}/api/docs`);
 }
 
 bootstrap();

@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: reuseit
+  labels:
+    app: reuseit
+    component: backend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: reuseit
+      component: backend
+  template:
+    metadata:
+      labels:
+        app: reuseit
+        component: backend
+    spec:
+      containers:
+        - name: backend
+          image: reuseit/backend:latest
+          ports:
+            - containerPort: 4000
+          envFrom:
+            - configMapRef:
+                name: reuseit-config
+            - secretRef:
+                name: reuseit-secrets
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "500m"
+            limits:
+              memory: "512Mi"
+              cpu: "1000m"
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 4000
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 4000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3

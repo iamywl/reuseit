@@ -1,132 +1,156 @@
 import {
   Injectable,
-  ConflictException,
-  UnauthorizedException,
   BadRequestException,
+  UnauthorizedException,
+  ConflictException,
+  Inject,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcrypt';
-import { User } from '../users/entities/user.entity';
-
-// Korean university email domains
-const UNIVERSITY_DOMAINS: Record<string, string> = {
-  'snu.ac.kr': '서울대학교',
-  'yonsei.ac.kr': '연세대학교',
-  'korea.ac.kr': '고려대학교',
-  'kaist.ac.kr': '카이스트',
-  'skku.edu': '성균관대학교',
-  'hanyang.ac.kr': '한양대학교',
-  'sogang.ac.kr': '서강대학교',
-  'cau.ac.kr': '중앙대학교',
-  'postech.ac.kr': '포항공대',
-  'ewha.ac.kr': '이화여자대학교',
-};
-
-interface RegisterDto {
-  email: string;
-  password: string;
-  name: string;
-}
-
-interface LoginDto {
-  email: string;
-  password: string;
-}
+import { ConfigService } from '@nestjs/config';
+import * as bcrypt from 'bcryptjs';
+import { v4 as uuidv4 } from 'uuid';
+import Redis from 'ioredis';
+import { UsersService } from '../users/users.service';
+import { RegisterDto } from './dto/register.dto';
+import { LoginDto } from './dto/login.dto';
 
 @Injectable()
 export class AuthService {
   constructor(
-    @InjectRepository(User)
-    private readonly userRepository: Repository<User>,
+    private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+    @Inject('REDIS_CLIENT') private readonly redis: Redis,
   ) {}
 
-  private validateUniversityEmail(email: string): string {
-    const domain = email.split('@')[1];
-    if (!domain) {
-      throw new BadRequestException('유효하지 않은 이메일 형식입니다.');
+  async register(registerDto: RegisterDto) {
+    const existing = await this.usersService.findByEmail(registerDto.email);
+    if (existing) {
+      throw new ConflictException('Email already registered');
     }
 
-    const university = UNIVERSITY_DOMAINS[domain];
-    if (!university) {
-      throw new BadRequestException(
-        '대학교 이메일(@ac.kr, @edu)로만 가입할 수 있습니다.',
-      );
-    }
+    const hashedPassword = await bcrypt.hash(registerDto.password, 12);
+    const verificationToken = uuidv4();
 
-    return university;
-  }
-
-  async register(dto: RegisterDto) {
-    const university = this.validateUniversityEmail(dto.email);
-
-    const existingUser = await this.userRepository.findOne({
-      where: { email: dto.email },
-    });
-
-    if (existingUser) {
-      throw new ConflictException('이미 등록된 이메일입니다.');
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(dto.password, salt);
-
-    const user = this.userRepository.create({
-      email: dto.email,
+    const user = await this.usersService.create({
+      email: registerDto.email,
       password: hashedPassword,
-      name: dto.name,
-      university,
-    });
-
-    await this.userRepository.save(user);
-
-    const token = this.jwtService.sign({
-      sub: user.id,
-      email: user.email,
+      nickname: registerDto.nickname,
+      department: registerDto.department,
+      entranceYear: registerDto.entranceYear,
+      verificationToken,
+      isVerified: false,
     });
 
     return {
-      accessToken: token,
+      message: 'Registration successful. Please verify your email.',
+      userId: user.id,
+      verificationToken,
+    };
+  }
+
+  async login(loginDto: LoginDto) {
+    const user = await this.usersService.findByEmail(loginDto.email);
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    if (user.isBanned) {
+      throw new UnauthorizedException('Account has been banned');
+    }
+
+    const isPasswordValid = await bcrypt.compare(loginDto.password, user.password);
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const tokens = await this.generateTokens(user.id, user.email, user.role);
+    const hashedRefresh = await bcrypt.hash(tokens.refreshToken, 10);
+    await this.usersService.updateRefreshToken(user.id, hashedRefresh);
+
+    return {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
       user: {
         id: user.id,
         email: user.email,
-        name: user.name,
-        university: user.university,
-        mannerScore: user.mannerScore,
+        nickname: user.nickname,
+        role: user.role,
       },
     };
   }
 
-  async login(dto: LoginDto) {
-    const user = await this.userRepository.findOne({
-      where: { email: dto.email },
+  async verifyEmail(token: string) {
+    const user = await this.usersService.findByEmail(token);
+    // Find by verification token in a real impl; simplified here
+    // For now we do a direct approach
+    const allUsers = await this.usersService['userRepository'].findOne({
+      where: { verificationToken: token },
     });
+    if (!allUsers) {
+      throw new BadRequestException('Invalid verification token');
+    }
+    allUsers.isVerified = true;
+    allUsers.verificationToken = '';
+    await this.usersService['userRepository'].save(allUsers);
+    return { message: 'Email verified successfully' };
+  }
 
-    if (!user) {
-      throw new UnauthorizedException('이메일 또는 비밀번호가 일치하지 않습니다.');
+  async refreshTokens(refreshToken: string) {
+    try {
+      const payload = this.jwtService.verify(refreshToken, {
+        secret: this.configService.get<string>('JWT_SECRET'),
+      });
+
+      const user = await this.usersService.findById(payload.sub);
+      if (!user || !user.refreshToken) {
+        throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      const isRefreshValid = await bcrypt.compare(refreshToken, user.refreshToken);
+      if (!isRefreshValid) {
+        throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      const tokens = await this.generateTokens(user.id, user.email, user.role);
+      const hashedRefresh = await bcrypt.hash(tokens.refreshToken, 10);
+      await this.usersService.updateRefreshToken(user.id, hashedRefresh);
+
+      return {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+      };
+    } catch {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+  }
+
+  async logout(userId: string, accessToken: string) {
+    await this.usersService.updateRefreshToken(userId, null);
+
+    const decoded = this.jwtService.decode(accessToken) as { exp: number } | null;
+    if (decoded?.exp) {
+      const ttl = decoded.exp - Math.floor(Date.now() / 1000);
+      if (ttl > 0) {
+        await this.redis.set(`bl_${accessToken}`, '1', 'EX', ttl);
+      }
     }
 
-    const isPasswordValid = await bcrypt.compare(dto.password, user.password);
-    if (!isPasswordValid) {
-      throw new UnauthorizedException('이메일 또는 비밀번호가 일치하지 않습니다.');
-    }
+    return { message: 'Logged out successfully' };
+  }
 
-    const token = this.jwtService.sign({
-      sub: user.id,
-      email: user.email,
-    });
+  private async generateTokens(userId: string, email: string, role: string) {
+    const payload = { sub: userId, email, role };
 
-    return {
-      accessToken: token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        university: user.university,
-        mannerScore: user.mannerScore,
-      },
-    };
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(payload, {
+        expiresIn: this.configService.get<string>('JWT_EXPIRES_IN', '15m'),
+      }),
+      this.jwtService.signAsync(payload, {
+        expiresIn: this.configService.get<string>('JWT_REFRESH_EXPIRES_IN', '30d'),
+      }),
+    ]);
+
+    return { accessToken, refreshToken };
   }
 }

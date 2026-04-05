@@ -7,95 +7,81 @@ import {
   Body,
   Query,
   UseGuards,
-  Request,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TransactionsService } from './transactions.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 
-@ApiTags('transactions')
-@Controller('transactions')
+class CreateTransactionDto {
+  @ApiProperty({ description: 'Product ID' })
+  @IsUUID()
+  productId!: string;
+
+  @ApiProperty({ description: 'Seller ID' })
+  @IsUUID()
+  sellerId!: string;
+
+  @ApiProperty({ description: 'Amount in KRW' })
+  @IsNumber()
+  @Min(0)
+  amount!: number;
+
+  @ApiPropertyOptional({ description: 'Payment method' })
+  @IsOptional()
+  @IsString()
+  paymentMethod?: string;
+}
+
+@ApiTags('Transactions')
+@Controller('api/transactions')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth()
 export class TransactionsController {
   constructor(private readonly transactionsService: TransactionsService) {}
 
-  @Get()
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: '내 거래 목록 조회' })
-  @ApiQuery({ name: 'role', required: false, enum: ['buyer', 'seller'] })
-  @ApiResponse({ status: 200, description: '거래 목록' })
-  async findAll(
-    @Request() req: any,
-    @Query('role') role: 'buyer' | 'seller' = 'buyer',
-  ) {
-    return this.transactionsService.findByUser(req.user.id, role);
-  }
-
   @Post()
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: '거래 생성 (에스크로 시작)' })
-  @ApiResponse({ status: 201, description: '거래 생성 성공' })
+  @ApiOperation({ summary: 'Create a transaction (escrow start)' })
   async create(
-    @Request() req: any,
-    @Body()
-    body: {
-      productId: string;
-      sellerId: string;
-      amount: number;
-    },
+    @CurrentUser('id') userId: string,
+    @Body() dto: CreateTransactionDto,
   ) {
-    return this.transactionsService.create({
-      ...body,
-      buyerId: req.user.id,
-    });
+    return this.transactionsService.create(userId, dto);
   }
 
-  @Patch(':id/escrow')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: '에스크로 결제 (금액 예치)' })
-  @ApiResponse({ status: 200, description: '에스크로 결제 완료' })
-  async escrowPayment(@Param('id') id: string) {
-    return this.transactionsService.escrowPayment(id);
-  }
-
-  @Patch(':id/schedule')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: '거래 일정 확정' })
-  @ApiResponse({ status: 200, description: '거래 일정 확정 완료' })
-  async scheduleMeeting(
+  @Patch(':id/confirm')
+  @ApiOperation({ summary: 'Buyer confirms receipt' })
+  async confirm(
     @Param('id') id: string,
-    @Body() body: { meetingLocation: string; meetingTime: string },
+    @CurrentUser('id') userId: string,
   ) {
-    return this.transactionsService.scheduleMeeting(id, body);
-  }
-
-  @Patch(':id/complete')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: '거래 완료 (에스크로 해제)' })
-  @ApiResponse({ status: 200, description: '거래 완료' })
-  async complete(@Param('id') id: string) {
-    return this.transactionsService.complete(id);
+    return this.transactionsService.confirm(id, userId);
   }
 
   @Patch(':id/cancel')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: '거래 취소' })
-  @ApiResponse({ status: 200, description: '거래 취소 완료' })
-  async cancel(@Param('id') id: string) {
-    return this.transactionsService.cancel(id);
+  @ApiOperation({ summary: 'Cancel transaction' })
+  async cancel(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.transactionsService.cancel(id, userId);
   }
 
-  @Get(':id')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: '거래 상세 조회' })
-  @ApiResponse({ status: 200, description: '거래 상세 정보' })
-  async findOne(@Param('id') id: string) {
-    return this.transactionsService.findOne(id);
+  @Get('my')
+  @ApiOperation({ summary: 'Get my transactions' })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  async getMyTransactions(
+    @CurrentUser('id') userId: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.transactionsService.findByUser(
+      userId,
+      page ? Number(page) : 1,
+      limit ? Number(limit) : 20,
+    );
   }
 }

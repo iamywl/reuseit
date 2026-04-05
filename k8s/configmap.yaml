@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: reuseit-config
+  namespace: reuseit
+  labels:
+    app: reuseit
+data:
+  NODE_ENV: "production"
+  PORT: "4000"
+  MINIO_BUCKET: "reuseit-images"
+  JWT_EXPIRES_IN: "15m"
+  JWT_REFRESH_EXPIRES_IN: "30d"

@@ -36,9 +36,10 @@
     "contentDispositionType": "attachment",
     "remotePatterns": [
       {
-        "protocol": "https",
-        "hostname": "^(?:(?!\\.)(?:(?:(?!(?:^|\\/)\\.).)*?)\\/?)$",
-        "pathname": "^(?:(?!(?:^|\\/)\\.{1,2}(?:\\/|$))(?:(?:(?!(?:^|\\/)\\.{1,2}(?:\\/|$)).)*?)\\/?)$"
+        "protocol": "http",
+        "hostname": "^(?:^(?:localhost)$)$",
+        "port": "9000",
+        "pathname": "^(?:\\/(?!\\.{1,2}(?:\\/|$))(?:(?:(?!(?:^|\\/)\\.{1,2}(?:\\/|$)).)*?))$"
       }
     ],
     "unoptimized": false,

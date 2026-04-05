@@ -4,76 +4,90 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-  ManyToOne,
-  JoinColumn,
 } from 'typeorm';
-import { User } from '../../users/entities/user.entity';
-
-export enum ProductCategory {
-  BOOKS = 'books',
-  ELECTRONICS = 'electronics',
-  DORM = 'dorm',
-  CLOTHING = 'clothing',
-  ETC = 'etc',
-}
 
 export enum ProductCondition {
-  NEW = 'new',
-  LIKE_NEW = 'like-new',
-  USED = 'used',
+  NEW = 'NEW',
+  LIKE_NEW = 'LIKE_NEW',
+  GOOD = 'GOOD',
+  FAIR = 'FAIR',
+  POOR = 'POOR',
 }
 
 export enum ProductStatus {
-  AVAILABLE = 'available',
-  RESERVED = 'reserved',
-  SOLD = 'sold',
+  SELLING = 'SELLING',
+  RESERVED = 'RESERVED',
+  SOLD = 'SOLD',
+}
+
+export enum TradeType {
+  DIRECT = 'DIRECT',
+  DELIVERY = 'DELIVERY',
+  BOTH = 'BOTH',
 }
 
 @Entity('products')
 export class Product {
   @PrimaryGeneratedColumn('uuid')
-  id: string;
+  id!: string;
 
-  @Column()
-  title: string;
+  @Column({ length: 200 })
+  title!: string;
 
-  @Column('text')
-  description: string;
+  @Column({ type: 'text' })
+  description!: string;
 
   @Column({ type: 'int' })
-  price: number;
+  price!: number;
 
-  @Column({ type: 'enum', enum: ProductCategory })
-  category: ProductCategory;
+  @Column({ type: 'int', nullable: true })
+  originalPrice!: number;
 
-  @Column({ type: 'enum', enum: ProductCondition })
-  condition: ProductCondition;
+  @Column({ length: 100, nullable: true })
+  category!: string;
 
-  @Column({ type: 'enum', enum: ProductStatus, default: ProductStatus.AVAILABLE })
-  status: ProductStatus;
+  @Column({ type: 'enum', enum: ProductCondition, default: ProductCondition.GOOD })
+  condition!: ProductCondition;
 
-  @Column('simple-array', { nullable: true })
-  images: string[];
+  @Column({ type: 'enum', enum: ProductStatus, default: ProductStatus.SELLING })
+  status!: ProductStatus;
 
-  @Column({ nullable: true })
-  isbn: string;
+  @Column({ type: 'text', array: true, default: '{}' })
+  images!: string[];
 
-  @Column('uuid')
-  sellerId: string;
+  @Column({ length: 20, nullable: true })
+  isbn!: string;
 
-  @ManyToOne(() => User)
-  @JoinColumn({ name: 'sellerId' })
-  seller: User;
+  @Column({ length: 100, nullable: true })
+  university!: string;
 
-  @Column({ default: 0 })
-  viewCount: number;
+  @Column({ length: 100, nullable: true })
+  department!: string;
 
-  @Column({ default: 0 })
-  likeCount: number;
+  @Column({ type: 'uuid' })
+  sellerId!: string;
+
+  @Column({ type: 'int', default: 0 })
+  viewCount!: number;
+
+  @Column({ type: 'int', default: 0 })
+  wishCount!: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 7, nullable: true })
+  latitude!: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 7, nullable: true })
+  longitude!: number;
+
+  @Column({ type: 'enum', enum: TradeType, default: TradeType.DIRECT })
+  tradeType!: TradeType;
+
+  @Column({ default: false })
+  isDeleted!: boolean;
 
   @CreateDateColumn()
-  createdAt: Date;
+  createdAt!: Date;
 
   @UpdateDateColumn()
-  updatedAt: Date;
+  updatedAt!: Date;
 }

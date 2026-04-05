@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: reuseit
+  labels:
+    app: reuseit
+    component: mysql
+spec:
+  type: ClusterIP
+  selector:
+    app: reuseit
+    component: mysql
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
+      protocol: TCP
